@@ -10,10 +10,7 @@ project-local virtual environment (`./.venv`) by `./bridge.sh setup` – nothing
 
 ## Landing page
 
-An animated introduction lives in [`docs/index.html`](docs/index.html).
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml) deploys that folder to GitHub Pages on every push to `main`.
-
-The workflow cannot turn Pages on by itself. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. “Deploy from a branch” does not publish this workflow.
+An animated introduction to Bridge is published at [julianmika.github.io/bridge](https://julianmika.github.io/bridge/).
 
 ## Status
 
