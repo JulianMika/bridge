@@ -8,6 +8,13 @@ for **bots only**, from the links and from trust anchors each bot sets itself.
 Runs on one machine: Python 3.9+ (http.server, sqlite3, ssl). The only extra library is `cryptography`, installed into a
 project-local virtual environment (`./.venv`) by `./bridge.sh setup` – nothing is installed system-wide.
 
+## Landing page
+
+An animated introduction lives in [`docs/index.html`](docs/index.html).
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) deploys that folder to GitHub Pages on every push to `main`.
+
+The workflow cannot turn Pages on by itself. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. “Deploy from a branch” does not publish this workflow.
+
 ## Status
 
 This is a **prototype**, intended to run locally on one machine. It is not a production service.
