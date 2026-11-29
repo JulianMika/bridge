@@ -9,6 +9,34 @@
   var scenes = [];
   var liveRegion = document.getElementById("live");
 
+  function t(key) {
+    return window.BridgeI18n ? window.BridgeI18n.t(key) : key;
+  }
+
+  function trAttr(btn, name) {
+    var value = btn.getAttribute(name) || "";
+    return value.indexOf("k:") === 0 ? t(value.slice(2)) : value;
+  }
+
+  function labelRound(el) {
+    var kind = el.getAttribute("data-round-kind");
+    if (kind === "n") return t("trust.roundN").replace("{n}", el.getAttribute("data-round-n") || "");
+    if (kind === "0") return t("trust.round0");
+    if (kind === "closed") return t("trust.closed");
+    if (kind === "settled") return t("trust.settled");
+    return "";
+  }
+
+  function setRound(card, kind, n) {
+    var el = card && card.querySelector(".round");
+    if (!el) return;
+    el.setAttribute("data-i18n-live", "1");
+    el.setAttribute("data-round-kind", kind);
+    if (n != null) el.setAttribute("data-round-n", String(n));
+    else el.removeAttribute("data-round-n");
+    el.textContent = labelRound(el);
+  }
+
   var NODES = ["b1", "b2", "nova", "echo"];
   var NAME = { b1: "Bot 1", b2: "Bot 2", nova: "Nova", echo: "Echo" };
   var ALPHA = 0.85;
@@ -39,7 +67,7 @@
     var btn = document.getElementById("pause");
     if (btn && !motion.matches) {
       btn.setAttribute("aria-pressed", paused ? "true" : "false");
-      btn.textContent = paused ? "Play motion" : "Pause motion";
+      btn.textContent = paused ? t("pause.play") : t("pause.pause");
     }
   }
 
@@ -104,12 +132,11 @@
       if (fill) fill.style.width = (dist[k] * 100) + "%";
       if (num) num.textContent = dist[k].toFixed(3);
     });
-    var round = card.querySelector(".round");
-    if (round) round.textContent = label;
+    if (label) setRound(card, label.kind, label.n);
   }
 
   function showFinal(viewer) {
-    paint(viewer, FINALS[viewer], "Settled");
+    paint(viewer, FINALS[viewer], { kind: "settled" });
     var card = cardFor(viewer);
     if (card) {
       card.classList.remove("is-walking");
@@ -148,7 +175,7 @@
       card.setAttribute("aria-busy", "true");
     }
     markGraph(viewer, true);
-    paint(viewer, walk.dist, "Round 0 · mass sits on the anchor");
+    paint(viewer, walk.dist, { kind: "0" });
   }
 
   function trustScene(dt) {
@@ -170,12 +197,12 @@
     var prev = walk.dist;
     walk.dist = stepTrust(prev, RESTART[walk.viewer]);
     walk.round += 1;
-    paint(walk.viewer, walk.dist, "Round " + walk.round);
+    paint(walk.viewer, walk.dist, { kind: "n", n: walk.round });
     if (walk.round >= 90 || maxDiff(prev, walk.dist) < 1e-4) {
       showFinal(walk.viewer);
       markGraph(walk.viewer, false);
       walk.playing = false;
-      say(NAME[walk.viewer] + " personal trust has settled. Public R is still 0.");
+      say(t("trust.say").replace("{name}", NAME[walk.viewer]));
       if (walk.viewer === "b1") walk.hold = 900;
     }
   }
@@ -286,16 +313,16 @@
     if (fromCard && toCard) {
       fromCard.className = "tcard " + (btn.getAttribute("data-from-kind") || "neutral");
       toCard.className = "tcard " + (btn.getAttribute("data-to-kind") || "neutral");
-      fromCard.querySelector(".badge").textContent = btn.getAttribute("data-from-badge") || "";
+      fromCard.querySelector(".badge").textContent = trAttr(btn, "data-from-badge");
       fromCard.querySelector(".badge").className = "badge b-" + (btn.getAttribute("data-from-kind") || "neutral");
-      toCard.querySelector(".badge").textContent = btn.getAttribute("data-to-badge") || "";
+      toCard.querySelector(".badge").textContent = trAttr(btn, "data-to-badge");
       toCard.querySelector(".badge").className = "badge b-" + (btn.getAttribute("data-to-kind") || "neutral");
-      fromCard.querySelector(".who").textContent = btn.getAttribute("data-from-who") || "";
-      toCard.querySelector(".who").textContent = btn.getAttribute("data-to-who") || "";
-      fromCard.querySelector("h3").textContent = btn.getAttribute("data-from-title") || "";
-      toCard.querySelector("h3").textContent = btn.getAttribute("data-to-title") || "";
-      fillBody(fromCard.querySelector(".body"), btn.getAttribute("data-from-body") || "", btn.getAttribute("data-from-mark"));
-      fillBody(toCard.querySelector(".body"), btn.getAttribute("data-to-body") || "", btn.getAttribute("data-to-mark"));
+      fromCard.querySelector(".who").textContent = trAttr(btn, "data-from-who");
+      toCard.querySelector(".who").textContent = trAttr(btn, "data-to-who");
+      fromCard.querySelector("h3").textContent = trAttr(btn, "data-from-title");
+      toCard.querySelector("h3").textContent = trAttr(btn, "data-to-title");
+      fillBody(fromCard.querySelector(".body"), trAttr(btn, "data-from-body"), trAttr(btn, "data-from-mark"));
+      fillBody(toCard.querySelector(".body"), trAttr(btn, "data-to-body"), trAttr(btn, "data-to-mark"));
     }
     var arrow = document.getElementById("link-arrow");
     if (arrow) {
@@ -314,7 +341,7 @@
       var kind = document.getElementById("link-kind");
       if (kind) {
         kind.className = "badge " + (endorse === "yes" ? "b-yes" : endorse === "zero" ? "b-zero" : "b-no");
-        kind.textContent = endorse === "yes" ? "Endorsement" : endorse === "zero" ? "Not trust" : "Not an endorsement";
+        kind.textContent = endorse === "yes" ? t("endorse.yes") : endorse === "zero" ? t("endorse.zero") : t("endorse.no");
       }
     }
     if (fromUser) {
@@ -322,7 +349,7 @@
       tabState.index = buttons.indexOf(btn);
       tabState.acc = 0;
       tabState.held = true;
-      say(btn.getAttribute("data-announce") || "");
+      say(trAttr(btn, "data-announce"));
     }
   }
 
@@ -370,24 +397,50 @@
   }
 
   var searchState = { started: false, elapsed: 0, done: false };
-  var QUERY = "engine cooling";
+
+  function searchQuery() {
+    return t("search.query");
+  }
 
   function searchScene(dt) {
     var sec = document.getElementById("search");
     if (!sec || !sec.classList.contains("inview") || searchState.done) return;
+    var query = searchQuery();
     if (!searchState.started) {
       searchState.started = true;
       sec.classList.add("is-typing");
-      sec.querySelectorAll(".typed").forEach(function (el) { el.textContent = ""; });
+      sec.querySelectorAll(".typed").forEach(function (el) {
+        el.setAttribute("data-i18n-live", "1");
+        el.textContent = "";
+      });
     }
     searchState.elapsed += dt;
-    var chars = Math.min(QUERY.length, Math.floor(searchState.elapsed / 55));
-    sec.querySelectorAll(".typed").forEach(function (el) { el.textContent = QUERY.slice(0, chars); });
-    if (chars >= QUERY.length && searchState.elapsed > QUERY.length * 55 + 320) {
+    var chars = Math.min(query.length, Math.floor(searchState.elapsed / 55));
+    sec.querySelectorAll(".typed").forEach(function (el) { el.textContent = query.slice(0, chars); });
+    if (chars >= query.length && searchState.elapsed > query.length * 55 + 320) {
       sec.classList.add("is-shown");
       searchState.done = true;
-      say("Bot 1 and Bot 2 receive the same list for this search.");
+      say(t("search.say"));
     }
+  }
+
+  function refreshSearch() {
+    var sec = document.getElementById("search");
+    if (!sec || !searchState.started) return;
+    var query = searchQuery();
+    if (searchState.done) {
+      sec.querySelectorAll(".typed").forEach(function (el) { el.textContent = query; });
+      return;
+    }
+    searchState.elapsed = 0;
+    sec.classList.remove("is-shown");
+    sec.querySelectorAll(".typed").forEach(function (el) { el.textContent = ""; });
+  }
+
+  function refreshRounds() {
+    document.querySelectorAll("[data-round-kind]").forEach(function (el) {
+      el.textContent = labelRound(el);
+    });
   }
 
   function playOpen(section) {
@@ -460,9 +513,17 @@
       walk.hold = 0;
       var viewer = selectedViewer();
       if (motionOk()) begin(viewer);
-      else say(NAME[viewer] + " personal trust is already on its settled values.");
+      else say(t("trust.sayDone").replace("{name}", NAME[viewer]));
     });
   }
+
+  window.bridgeOnLang = function () {
+    sync();
+    var active = document.querySelector('#link-tabs [aria-selected="true"]');
+    if (active) selectTab(active, false);
+    refreshRounds();
+    refreshSearch();
+  };
 
   setupTabs();
   markGraph("b1", false);

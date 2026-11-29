@@ -155,7 +155,26 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .lg-deck { stroke: var(--ink); }
 .lg-cab { stroke: var(--copper-2); }
 .lg-water { stroke: var(--river-2); }
-.bar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.bar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.lang {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--card);
+}
+.lang button {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  min-height: 36px;
+  padding: 6px 10px;
+  font: 650 0.88rem/1 var(--sans);
+  cursor: pointer;
+}
+.lang button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.lang button:hover { color: var(--ink); }
+.lang button[aria-pressed="true"]:hover { color: var(--paper); }
 .nav {
   display: flex;
   gap: 4px;
@@ -451,7 +470,7 @@ mark {
 }
 .scorecard.is-walking { border-color: var(--copper); }
 .scorecard h3 { font-size: 1.05rem; }
-.scorecard .hint { color: var(--muted); font-size: 0.88rem; min-height: 2.8em; }
+.scorecard .hint { color: var(--muted); font-size: 0.88rem; }
 .rank {
   display: grid;
   grid-template-columns: 4.6rem 1fr 3.2rem;
@@ -706,7 +725,8 @@ html.is-paused *::after { animation-play-state: paused !important; }
   .arrow svg { transform: rotate(90deg); height: 72px; }
   .brand { font-size: 1.35rem; }
   .logo { width: 44px; }
-  .pause, .gh { min-height: 36px; padding: 6px 10px; }
+  .pause, .gh, .lang button { min-height: 36px; padding: 6px 10px; }
+  .bar-actions { width: 100%; }
   .nav { flex-wrap: wrap; }
   .rank { grid-template-columns: 4.2rem 1fr 3rem; }
 }
