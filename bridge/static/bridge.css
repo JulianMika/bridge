@@ -99,18 +99,9 @@ code,.mono{font-family:var(--mono);font-size:.85em}
 .note{color:var(--muted);font-size:.88rem}
 .empty{text-align:center;padding:36px 16px;color:var(--muted);border:1px dashed var(--line);border-radius:var(--r)}
 .empty svg{width:90px;height:56px;opacity:.6}
-/* explain */
-.steps{counter-reset:s;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;padding:0;list-style:none}
-.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px 16px 58px;position:relative}
-.steps li::before{content:counter(s);position:absolute;left:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--copper);color:#fff;font:700 1rem/30px var(--serif);text-align:center}
-.diagram{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px}
-.diagram svg{width:100%;height:auto;display:block}
-.d-node{fill:var(--paper-2);stroke:var(--line)}.d-req{fill:color-mix(in srgb,var(--river) 18%,var(--card));stroke:var(--river)}
+.d-req{fill:color-mix(in srgb,var(--river) 18%,var(--card));stroke:var(--river)}
 .d-sol{fill:color-mix(in srgb,var(--copper) 18%,var(--card));stroke:var(--copper)}
 .d-t{fill:var(--ink);font:600 15px var(--sans)}.d-s{fill:var(--muted);font:13px var(--sans)}
-.d-a{stroke:var(--copper);stroke-width:2.5;fill:none}.d-g{stroke:var(--moss);stroke-width:2.5;fill:none}
-.d-al{fill:var(--copper);font:600 13px var(--sans)}.d-gl{fill:var(--moss);font:600 13px var(--sans)}
-.faq details{border-style:solid}
 .callout{background:color-mix(in srgb,var(--river) 10%,var(--card));border:1px solid color-mix(in srgb,var(--river) 35%,transparent);border-radius:var(--r);padding:14px 18px}
 table.api{width:100%;border-collapse:collapse;font-size:.92rem;background:var(--card);border-radius:var(--r);overflow:hidden}
 table.api th,table.api td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -142,6 +133,4 @@ label.block{display:flex;flex-direction:column;gap:6px;font-weight:600}
 textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
 .hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
 button.btn{border:0;cursor:pointer;font:inherit;font-weight:600}
-.legal{max-width:760px}.legal h1{margin-bottom:.8em}.legal h2{font-size:1.25rem;margin-top:1.4em}
-mark.ph{background:color-mix(in srgb,var(--copper) 25%,transparent);color:inherit;padding:0 3px;border-radius:3px}
 .err .code svg{width:120px;height:72px}

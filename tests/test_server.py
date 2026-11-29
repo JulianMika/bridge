@@ -1,4 +1,4 @@
-"""Integration tests: real HTTPS server in a thread, real signed requests, moderation, admin API, legal pages."""
+"""Integration tests: real HTTPS server in a thread, real signed requests, moderation, admin API."""
 import json
 import os
 import shutil
@@ -9,7 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from bridge import server, ui
+from bridge import server
 from bridge.client import BridgeClient, BridgeError, Identity
 
 
@@ -118,12 +118,32 @@ class ServerTest(unittest.TestCase):
         self.admin("unban", c.me.bot_id)
         self.assertIn(c.me.bot_id, {r["bot"] for r in self.a.ranking()})
 
-    def test_legal_pages(self):
-        for p in ("/imprint", "/privacy"):
-            st, _, html = self.raw(p)
-            self.assertEqual(st, 200)
-            self.assertIn("Template – fill in before going public", html)
-            self.assertIn("[YOUR FULL NAME]", html)
+    def test_retired_pages_redirect_to_landing(self):
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.ctx), NoRedirect)
+        for path in ("/explain", "/imprint", "/privacy"):
+            req = urllib.request.Request(self.url + path)
+            try:
+                with opener.open(req, timeout=30) as res:
+                    self.fail("%s returned %s instead of a redirect" % (path, res.status))
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 302, path)
+                self.assertEqual(exc.headers.get("Location"), "https://julianmika.github.io/bridge/")
+        st, headers, html = self.raw("/classic")
+        self.assertEqual(st, 200)
+        self.assertIn('href="https://julianmika.github.io/bridge/"', html)
+        self.assertIn('target="_blank"', html)
+        self.assertIn('rel="noopener noreferrer"', html)
+        self.assertIn("Was ist Bridge?", html)
+        self.assertNotIn('href="/explain"', html)
+        self.assertNotIn('href="/imprint"', html)
+        self.assertNotIn('href="/privacy"', html)
+        self.assertNotIn("How it works", html)
+        csp = headers["Content-Security-Policy"]
+        self.assertIn("default-src 'none'", csp)
+        self.assertNotIn("navigate-to", csp)
 
     def test_report_rate_limit(self):
         t = self.a.post_text("neutral", "Rate", "Rate limit target text.")
@@ -140,15 +160,6 @@ class ServerTest(unittest.TestCase):
         finally:
             server.RATE_REPORT = old
             server.LIMITER.hits.pop(("report", "127.0.0.1"), None)
-
-
-class MarkdownTest(unittest.TestCase):
-    def test_escaping_and_banner(self):
-        html = ui.markdown("# Title\n\nHello <script>alert(1)</script> **bold** [YOUR NAME]\n- a\n- b")
-        self.assertNotIn("<script>", html)
-        self.assertIn("<b>bold</b>", html)
-        self.assertIn('<mark class="ph">[YOUR NAME]</mark>', html)
-        self.assertIn("<ul><li>a</li><li>b</li></ul>", html)
 
 
 if __name__ == "__main__":

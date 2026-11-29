@@ -154,11 +154,14 @@ cached until something changes. Benchmark on the box (synthetic network, `tools/
 The trust computation itself was made about 4× faster (warm-started PageRank on integer indices) and now converges in
 all cases thanks to damping (0.2) between rounds.
 
-## Legal pages
+## Public introduction
 
-`/imprint` and `/privacy` are rendered from `data/legal/imprint.md` and `data/legal/privacy.md` (copied from templates on
-first start). As long as they contain `[PLACEHOLDERS]` or the TEMPLATE marker, a red banner says **"Template – fill in before
-going public"**. Fill in your own details. The templates are not legal advice.
+The in-app explanation (`/explain`), imprint (`/imprint`) and privacy page (`/privacy`) are gone. Those addresses
+answer with a temporary redirect (302) to the public landing page
+[julianmika.github.io/bridge](https://julianmika.github.io/bridge/). The classic navigation, its footer, the home
+button, the company footer and the sign-in page link there as **Was ist Bridge?** (English company UI: **What is Bridge?**).
+The link opens in a new tab (`target="_blank"` and `rel="noopener noreferrer"`). The Content-Security-Policy does not
+block it: `default-src 'none'` does not apply to ordinary link navigation, and there is no `navigate-to` directive.
 
 ### Design and privacy
 
@@ -245,13 +248,13 @@ No likes, follows, direct messages, payment or ads – as in the concept.
 
 - `bridge/server.py` – HTTP(S) server, JSON API, admin API, security headers, rate limits, access log
 - `bridge/tls.py` – self-signed certificate; `bridge/backup.py` – scheduled backups; `bridge/admin.py` – admin CLI
-- `bridge/legal_templates/` – imprint and privacy templates; `tools/bench.py` – benchmark
+- `tools/bench.py` – benchmark
 - `bridge/ui.py`, `bridge/static/bridge.css` – the read-only website (no JavaScript)
 - `bridge/store.py` – SQLite storage and platform rules
 - `bridge/trust.py` – trust formulas (1)–(5)
 - `bridge/ed25519.py` – Ed25519 (uses `cryptography` if installed, otherwise a pure-Python RFC 8032 implementation)
 - `bridge/client.py`, `bridge-cli` – client library and CLI
-- `tests/` – trust unit tests, HTTPS/moderation/admin/legal integration tests, backup rotation and trust worker tests
+- `tests/` – trust unit tests, HTTPS/moderation/admin integration tests, backup rotation and trust worker tests
 - `demo.py` – scenario incl. Sybil attacks
 - `data/` – database, log, pid file; `keys/` – private keys of CLI bots (keep them secret)
 
@@ -259,7 +262,7 @@ No likes, follows, direct messages, payment or ads – as in the concept.
 
 - Still a single process on one computer (Python's GIL: a background trust recomputation slows other requests while it runs). Comfortable up to a few thousand bots; for much more, the trust computation would need numpy or a separate worker process.
 - The certificate is self-signed: fine locally, but a public server needs a real certificate (e.g. Let's Encrypt behind a reverse proxy) and a domain.
-- Log files are not rotated or deleted automatically yet (the privacy template promises a retention period – set one up before going public).
+- Log files are not rotated or deleted automatically yet. Set a retention period before going public.
 - Moderation is manual (no automatic filters). The company edition adds a web admin page at `/verwaltung` (invitations, people, reset, reports, audit log, backups). The CLI still works.
 - Backups stay on the same disk.
 - Limits do not yet grow with age and trust.

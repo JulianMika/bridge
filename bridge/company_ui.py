@@ -119,10 +119,11 @@ def shell(lang, title, body, user, active="", error=None, notice=None):
     side = ('<nav class="side" aria-label="%s">%s<div class="spacer"></div>%s'
             '<div class="quiet">%s</div></nav>' % (
                 t(lang, "Bereiche", "Sections"), links, admin, logout))
-    fine = ('<footer class="fine">%s · <a href="/imprint">%s</a> · <a href="/privacy">%s</a> · %s</footer>' % (
+    landing = '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>' % (
+        ui.LANDING_URL, t(lang, "Was ist Bridge?", "What is Bridge?"))
+    fine = ('<footer class="fine">%s · %s · %s</footer>' % (
         t(lang, "Bridge läuft lokal in deinem Unternehmen", "Bridge runs locally in your company"),
-        t(lang, "Impressum", "Imprint"), t(lang, "Datenschutz", "Privacy"),
-        lang_links(lang, "/").replace('<p class="lang">', "").replace("</p>", "")))
+        landing, lang_links(lang, "/").replace('<p class="lang">', "").replace("</p>", "")))
     main = '<main id="main">%s%s%s%s</main>' % (alert(error), note(notice), body, fine)
     return page(title, top + '<div class="shell">%s%s</div>' % (side, main), lang)
 
@@ -133,14 +134,17 @@ def login_page(lang, csrf, error=None):
             '<form method="post" action="/anmelden">%s'
             '<label class="f"><span>%s</span><input name="username" autocomplete="username" required maxlength="32"></label>'
             '<label class="f"><span>%s</span><input name="password" type="password" autocomplete="current-password" required></label>'
-            '<p class="hint">%s</p><p><button class="btn" type="submit">%s</button></p></form>%s</div></main>'
+            '<p class="hint">%s</p><p><button class="btn" type="submit">%s</button></p></form><p>%s</p>%s</div></main>'
             % (ui.logo(), t(lang, "Anmelden", "Sign in"),
                t(lang, "Melde dich an, um Fragen zu stellen und mit deinem Team zu arbeiten.",
                  "Sign in to ask questions and work with your team."),
                alert(error), csrf_input(csrf),
                t(lang, "Benutzername", "Username"), t(lang, "Passwort", "Password"),
                t(lang, "Zugang gibt es nur mit einer Einladung.", "You need an invitation to join."),
-               t(lang, "Anmelden", "Sign in"), lang_links(lang, "/anmelden")))
+               t(lang, "Anmelden", "Sign in"),
+               '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>' % (
+                   ui.LANDING_URL, t(lang, "Was ist Bridge?", "What is Bridge?")),
+               lang_links(lang, "/anmelden")))
     return page(t(lang, "Anmelden", "Sign in"), '<a class="skip" href="#main">%s</a>%s' % (
         t(lang, "Zum Inhalt", "Skip to content"), body), lang)
 
