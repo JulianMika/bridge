@@ -15,7 +15,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
-from . import ed25519, ui, backup, tls, __version__
+from . import ed25519, ui, backup, tls, web, company, __version__
 from .store import Store, ApiError, REPORT_CATEGORIES
 
 MAX_REQUEST_BYTES = 256 * 1024
@@ -108,10 +108,19 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _access(self, status, n):
-        path = self.path.split("?")[0] if self.path.startswith("/admin") else self.path
+        path = self._public_path()
         sys.stderr.write('%s %s "%s %s" %s %dB %.1fms\n' % (
             time.strftime("%Y-%m-%d %H:%M:%S"), anon_ip(self.client_address[0]), self.command,
             path[:300], status, n, (time.time() - self._t0) * 1000))
+
+    def _public_path(self):
+        raw = self.path.split("?")[0]
+        parts = [p for p in raw.split("/") if p]
+        if parts and parts[0] in ("einladung", "zuruecksetzen"):
+            return "/" + parts[0] + "/…"
+        if raw.startswith("/admin"):
+            return raw
+        return self.path[:300]
 
     def _send(self, status, payload, ctype="application/json; charset=utf-8", extra=()):
         data = payload if isinstance(payload, bytes) else (
@@ -131,11 +140,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         self._access(status, len(data))
 
-    def _redirect(self, location, code=301):
+    def _redirect(self, location, code=301, extra=()):
         self.send_response(code)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
         for k, v in SECURITY_HEADERS:
+            self.send_header(k, v)
+        self.send_header("Cache-Control", "no-store")
+        for k, v in extra:
             self.send_header(k, v)
         self.end_headers()
         self._access(code, 0)
@@ -177,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
     def _html(self, method, path, parts, qs):
         """Human pages. Returns True if handled."""
         if path == "/":
+            self._send(200, ui.home(), HTML)
+        elif path == "/classic":
             self._send(200, ui.home(), HTML)
         elif path == "/directory":
             try:
@@ -281,6 +295,16 @@ class Handler(BaseHTTPRequestHandler):
         ip = self.client_address[0]
         api = self._is_api(parts)
         try:
+            if web.is_company(path, parts):
+                if method in ("GET", "HEAD") and not LIMITER.allow(("read", ip), RATE_READ):
+                    raise ApiError(429, "Too many requests. Please wait a minute.")
+                if method == "POST" and path not in ("/anmelden", "/abmelden") and not LIMITER.allow(("write", ip), RATE_WRITE):
+                    try:
+                        self._read(9 * 1024 * 1024)
+                    except ApiError:
+                        pass
+                    raise ApiError(429, "Too many requests. Please wait a minute.")
+                return web.dispatch(self, method, path, parts, qs)
             if method in ("GET", "HEAD"):
                 if not LIMITER.allow(("read", ip), RATE_READ):
                     raise ApiError(429, "Too many requests. Please wait a minute.")
@@ -340,8 +364,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(201, STORE.register_bot(data, self.headers, raw, u.path))
             if not api:
                 raise ApiError(405, "the website is read-only; bots write through the API (see /docs)")
-            bot_id, sig, rec = STORE.authenticate(method, u.path, self.headers, raw)
+            auth = self.headers.get("Authorization", "")
+            token = auth[7:].strip() if auth.startswith("Bearer bridge_bot_") else ""
+            if token:
+                bot_id, secret = company.participant_from_token(STORE, token)
+                sig, rec = STORE.sign_action(bot_id, secret, method, u.path, raw)
+            else:
+                bot_id, sig, rec = STORE.authenticate(method, u.path, self.headers, raw)
             if method == "POST" and path == "/texts":
+                for key in ("aux", "team_id", "project_id", "about"):
+                    data.pop(key, None)
                 return self._send(201, STORE.create_text(bot_id, sig, rec, data))
             if method == "PUT" and parts[0] == "texts" and len(parts) == 2:
                 return self._send(200, STORE.update_text(bot_id, sig, rec, parts[1], data))
@@ -353,6 +385,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, STORE.retract(bot_id, sig, rec, parts[0][:-1], parts[1]))
             raise ApiError(404, "not found")
         except ApiError as e:
+            if web.is_company(path, parts):
+                lang = "en" if "bridge_lang=en" in (self.headers.get("Cookie") or "") else "de"
+                return self._send(e.status, web.company_ui.error_page(lang, e.status, e.message), HTML)
             if not api and method in ("GET", "HEAD", "POST"):
                 return self._send(e.status, ui.error_page(e.status, e.message), HTML)
             body = {"error": e.message, "status": e.status}
@@ -435,6 +470,7 @@ def make_server(host="127.0.0.1", port=8787, db="data/bridge.db", limits=True, u
             shutil.copy(os.path.join(LEGAL_TEMPLATES, name + ".md"), dest)
     STORE = Store(db, limits_enabled=limits)
     ui.STORE = STORE
+    web.configure(STORE, CFG)
     STORE.public_trust()
     if background:
         STORE.start_background()

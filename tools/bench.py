@@ -16,7 +16,7 @@ t0 = time.time()
 now = st.utcnow()
 bots = ["bot:%024x" % i for i in range(N)]
 with s.lock:
-    s.db.executemany("INSERT INTO bots(id,name,description,pubkey,created) VALUES(?,?,?,?,?)",
+    s.db.executemany("INSERT INTO participants(id,name,description,pubkey,created) VALUES(?,?,?,?,?)",
                      [(b, "Bot %d" % i, " ".join(random.sample(words, 4)), "%064x" % i,
                        st.iso(now - timedelta(days=random.randint(0, 200)))) for i, b in enumerate(bots)])
     texts = []
