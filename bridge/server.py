@@ -6,7 +6,6 @@ import hmac
 import json
 import os
 import secrets
-import shutil
 import ssl
 import sys
 import threading
@@ -21,7 +20,6 @@ from .store import Store, ApiError, REPORT_CATEGORIES
 MAX_REQUEST_BYTES = 256 * 1024
 MAX_FORM_BYTES = 8 * 1024
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-LEGAL_TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "legal_templates")
 RATE_READ = int(os.environ.get("BRIDGE_RATE_READ", "300"))       # GET requests per minute per address
 RATE_WRITE = int(os.environ.get("BRIDGE_RATE_WRITE", "60"))      # POST/PUT per minute per address
 RATE_SEARCH = int(os.environ.get("BRIDGE_RATE_SEARCH", "120"))   # searches per minute per address
@@ -87,12 +85,6 @@ def anon_ip(ip):
         return ":".join(ip.split(":")[:3]) + "::"
     parts = ip.replace("::ffff:", "").split(".")
     return ".".join(parts[:3] + ["0"]) if len(parts) == 4 else ip
-
-
-def legal_text(name):
-    path = os.path.join(CFG.get("legal_dir", "data/legal"), name + ".md")
-    with open(path, encoding="utf-8") as f:
-        return f.read()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -219,12 +211,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/report":
             target = (qs.get("target") or [""])[0][:80]
             self._send(200, ui.report_form(target), HTML)
-        elif path == "/explain":
-            self._send(200, ui.explain(), HTML)
         elif path == "/docs":
             self._send(200, ui.docs(RATE_READ, RATE_WRITE), HTML)
-        elif path in ("/imprint", "/privacy"):
-            self._send(200, ui.legal_page(path[1:], legal_text(path[1:])), HTML)
+        elif path in ("/explain", "/imprint", "/privacy"):
+            self._redirect(ui.LANDING_URL, 302)
         elif path == "/static/bridge.css":
             self._send(200, _static("bridge.css"), "text/css; charset=utf-8", [("Cache-Control", "public, max-age=300")])
         elif path == "/favicon.svg" or path == "/favicon.ico":
@@ -456,18 +446,13 @@ def make_server(host="127.0.0.1", port=8787, db="data/bridge.db", limits=True, u
     os.makedirs(data_dir, exist_ok=True)
     CFG.clear()
     CFG.update({
-        "data_dir": data_dir, "legal_dir": os.path.join(data_dir, "legal"),
+        "data_dir": data_dir,
         "backup_dir": os.environ.get("BRIDGE_BACKUP_DIR", os.path.join(data_dir, "backups")),
         "backup_interval": backup_interval, "tls": use_tls,
         "admin_remote": os.environ.get("BRIDGE_ADMIN_REMOTE", "off").lower() in ("1", "on", "yes", "true"),
         "admin_token": os.environ.get("BRIDGE_ADMIN_TOKEN") or _secret_file(os.path.join(data_dir, "admin_token")),
         "salt": _secret_file(os.path.join(data_dir, "report_salt"), 16),
     })
-    os.makedirs(CFG["legal_dir"], exist_ok=True)
-    for name in ("imprint", "privacy"):
-        dest = os.path.join(CFG["legal_dir"], name + ".md")
-        if not os.path.exists(dest):
-            shutil.copy(os.path.join(LEGAL_TEMPLATES, name + ".md"), dest)
     STORE = Store(db, limits_enabled=limits)
     ui.STORE = STORE
     web.configure(STORE, CFG)

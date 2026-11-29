@@ -375,6 +375,45 @@ class HttpTests(unittest.TestCase):
         status, _, home = self.raw("/", cookies=home_cookies)
         self.assertEqual(status, 200)
         self.assertIn("Profil", home.decode())
+        self.assertIn('href="https://julianmika.github.io/bridge/"', page)
+        self.assertIn('target="_blank"', page)
+        self.assertIn('rel="noopener noreferrer"', page)
+        self.assertIn("Was ist Bridge?", page)
+        self.assertNotIn('href="/imprint"', page)
+        self.assertNotIn('href="/privacy"', page)
+        self.assertNotIn('href="/explain"', page)
+
+    def test_shell_footer_links_to_landing(self):
+        server.STORE.db.execute("UPDATE accounts SET setup_step=5 WHERE username='verwaltung'")
+        server.STORE.db.commit()
+        try:
+            status, headers, body = self.raw("/anmelden")
+            self.assertEqual(status, 200)
+            page = body.decode()
+            cookies = _set_cookies(headers)
+            token = _csrf(page)
+            status, headers, _ = self.raw(
+                "/anmelden", "POST",
+                ("username=verwaltung&password=admin-long-password&csrf=%s" % token).encode(),
+                {"Content-Type": "application/x-www-form-urlencoded", "Origin": "null"}, cookies)
+            self.assertEqual(status, 303)
+            cookies.update(_set_cookies(headers))
+            status, _, home = self.raw("/", cookies=cookies)
+            html = home.decode()
+            self.assertEqual(status, 200, html)
+            self.assertIn("Aktivität", html)
+            self.assertIn('href="https://julianmika.github.io/bridge/"', html)
+            self.assertIn('target="_blank"', html)
+            self.assertIn('rel="noopener noreferrer"', html)
+            self.assertIn("Was ist Bridge?", html)
+            self.assertNotIn("Impressum", html)
+            self.assertNotIn("Datenschutz", html)
+            self.assertNotIn('href="/imprint"', html)
+            self.assertNotIn('href="/privacy"', html)
+            self.assertNotIn('href="/explain"', html)
+        finally:
+            server.STORE.db.execute("UPDATE accounts SET setup_step=0 WHERE username='verwaltung'")
+            server.STORE.db.commit()
 
     def test_bot_token_signs_existing_api(self):
         owner = company.authenticate(server.STORE, "verwaltung", "admin-long-password")
