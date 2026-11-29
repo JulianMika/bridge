@@ -201,6 +201,19 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertIn("admin_reset", [r["action"] for r in self.store.audit_log(20)])
 
+    def test_second_upload_does_not_crash(self):
+        human = _human(self.store, "ada", display="Ada")
+        png = avatars.reencode(_png())
+        company.save_avatar(self.store, human["id"], png)
+        self.assertTrue(os.path.isfile(company.save_avatar(self.store, human["id"], png)))
+        first = company.save_upload(self.store, human["id"], "a.txt", b"one")
+        second = company.save_upload(self.store, human["id"], "b.txt", b"two")
+        self.assertEqual(second["bytes"], 3)
+        self.assertNotEqual(first["id"], second["id"])
+        tid = company.create_team(self.store, human["id"], human["secret"], "Werkstatt", "")
+        company.save_team_logo(self.store, tid, human["id"], png)
+        self.assertTrue(os.path.isfile(company.save_team_logo(self.store, tid, human["id"], png)))
+
     def test_cli_init_does_not_print_the_password(self):
         path = os.path.join(self.dir, "cli.db")
         os.environ["BRIDGE_DB"] = path

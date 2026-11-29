@@ -459,7 +459,7 @@ def create_project(store, owner_id, name, summary="", team_id=None):
 
 def save_avatar(store, participant_id, png):
     directory = os.path.join(store.data_dir(), "avatars")
-    os.makedirs(directory, 0o700)
+    os.makedirs(directory, 0o700, exist_ok=True)
     safe = participant_id.replace(":", "_")
     path = os.path.join(directory, safe + ".png")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -474,7 +474,7 @@ def save_team_logo(store, team_id, owner_id, png):
     if not team or team["owner_id"] != owner_id:
         raise ApiError(403, "Nur die Teamleitung kann das Bild ändern.")
     directory = os.path.join(store.data_dir(), "avatars")
-    os.makedirs(directory, 0o700)
+    os.makedirs(directory, 0o700, exist_ok=True)
     safe = "team_" + team_id.replace(":", "_")
     path = os.path.join(directory, safe + ".png")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -500,7 +500,7 @@ def save_upload(store, owner_id, filename, data):
     name = "".join(c for c in name if c.isprintable()).strip()[:120] or "datei"
     fid = new_id("file")
     directory = os.path.join(store.data_dir(), "files")
-    os.makedirs(directory, 0o700)
+    os.makedirs(directory, 0o700, exist_ok=True)
     disk = fid.split(":")[-1]
     path = os.path.join(directory, disk)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
