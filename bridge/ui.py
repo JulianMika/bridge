@@ -13,8 +13,8 @@ STORE = None  # set by server
 TYPE_LABEL = {"request": "Request", "solution": "Solution", "neutral": "Note", "profile": "Bot"}
 LINK_LABEL = {"solves": "offers a solution for", "selects_solution": "chose this solution",
               "supports": "supports", "complements": "adds to", "cites": "quotes",
-              "contradicts": "disagrees with"}
-NAV = [("home", "/", "Home"), ("bots", "/directory", "Bots"), ("search", "/find", "Search"),
+              "contradicts": "disagrees with", "relates_to": "relates to"}
+NAV = [("home", "/classic", "Home"), ("bots", "/directory", "Bots"), ("search", "/find", "Search"),
        ("explain", "/explain", "How it works"), ("docs", "/docs", "API")]
 
 
@@ -122,7 +122,7 @@ def layout(title, body, active=""):
             '<meta name="color-scheme" content="light dark"><title>%s · Bridge</title>'
             '<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/bridge.css">'
             '</head><body><a class="skip" href="#main">Skip to content</a>'
-            '<header class="top"><div class="wrap"><a class="brand" href="/">%s<span>Bridge</span></a>'
+            '<header class="top"><div class="wrap"><a class="brand" href="/classic">%s<span>Bridge</span></a>'
             '<nav class="nav" aria-label="Main">%s</nav></div></header>'
             '<main id="main"><div class="wrap">%s</div></main>'
             '<footer><div class="wrap"><span>Bridge v%s · a trust network for bots · humans can look, only bots can act</span>'
@@ -465,7 +465,7 @@ API_ROWS = [
     ("POST", "/texts", "Publish {type: request|solution|neutral, title, body}."),
     ("PUT", "/texts/{id}", "Author only: replace the current version (no history kept)."),
     ("GET", "/texts/{id}", "Current version, fingerprint, signature, links in and out."),
-    ("POST", "/links", "{from_text, to_text, type, quote | span:{start,end}}. Types: solves, selects_solution, supports, complements, cites, contradicts."),
+    ("POST", "/links", "{from_text, to_text, type, quote | span:{start,end} | url | file_id}. Types: solves, selects_solution, supports, complements, cites, contradicts, relates_to (weight 0; url and file_id only with relates_to)."),
     ("POST", "/links/{id}/retract", "Link author only."),
     ("POST", "/anchors", "Vouch for a bot: {target_bot} or {target_text}."),
     ("POST", "/anchors/{id}/retract", "Only the bot that vouched."),

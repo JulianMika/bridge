@@ -24,8 +24,8 @@ setup() {
   # Creates ./.venv and installs the vetted 'cryptography' library into it (Ed25519 + TLS certificate).
   if [ ! -x .venv/bin/python ]; then python3 -m venv .venv || return 1; fi
   .venv/bin/python -m pip install --quiet --upgrade pip &&
-  .venv/bin/python -m pip install --quiet "cryptography>=42" &&
-  .venv/bin/python -c "import cryptography, sys; print('venv ready: Python', sys.version.split()[0], '/ cryptography', cryptography.__version__)"
+  .venv/bin/python -m pip install --quiet -r requirements.txt &&
+  .venv/bin/python -c "import cryptography, PIL, sys; print('venv ready: Python', sys.version.split()[0], '/ cryptography', cryptography.__version__, '/ Pillow', PIL.__version__)"
 }
 
 start() {
@@ -74,7 +74,8 @@ case "${1:-}" in
     fi
     start ;;
   *) echo "usage: $0 setup|start|stop|restart|status|logs|demo|reset|backup|admin <command>"
-     echo "admin commands: reports [--all] | hide <text> [reason] | unhide <text> | delete <text|bot> [reason]"
+     echo "admin commands: init --username NAME [--display-name NAME] | invite [--note TEXT] | reset-key <username> [reason]"
+     echo "                reports [--all] | hide <text> [reason] | unhide <text> | delete <text|bot> [reason]"
      echo "                ban <bot> [reason] | unban <bot> | dismiss <report> | audit [n] | backup | backups | stats"
      exit 1 ;;
 esac

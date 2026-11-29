@@ -36,6 +36,9 @@ LINK_WEIGHTS = {
     "solves": 0.25,
     "cites": 0.25,
     "contradicts": 0.00,
+    # Generic association. Weight 0: shares() and endorsement_edges() ignore it,
+    # so it cannot move personal T or public R. Kind and avatar are not inputs here.
+    "relates_to": 0.00,
 }
 ENDORSEMENT_LINKS = ("selects_solution", "supports", "complements")
 

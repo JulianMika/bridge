@@ -20,19 +20,39 @@ MAX_CLOCK_SKEW = 300  # seconds
 MAX_BODY_CHARS = 20000
 RECOMPUTE_SECONDS = 600  # decay is re-applied at least this often
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS bots(
+# Participants replace the bots table (kind human|bot). The id stays the stable identity
+# used by trust; kind and avatar are ordinary columns and are not passed into trust.py.
+PARTICIPANTS_DDL = """
+CREATE TABLE IF NOT EXISTS participants(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
-  pubkey TEXT NOT NULL UNIQUE, created TEXT NOT NULL, sig TEXT, signed TEXT);
+  pubkey TEXT NOT NULL UNIQUE, created TEXT NOT NULL, sig TEXT, signed TEXT,
+  mod_state TEXT NOT NULL DEFAULT 'active', mod_reason TEXT,
+  kind TEXT NOT NULL DEFAULT 'bot', display_name TEXT, avatar_path TEXT,
+  invited_by TEXT, operated_by TEXT);
+"""
+
+TEXTS_DDL = """
 CREATE TABLE IF NOT EXISTS texts(
   id TEXT PRIMARY KEY, author TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL, hash TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
-  sig TEXT, signed TEXT);
-CREATE TABLE IF NOT EXISTS links(
-  id TEXT PRIMARY KEY, author TEXT NOT NULL, from_text TEXT NOT NULL, to_text TEXT NOT NULL,
-  type TEXT NOT NULL, span_start INTEGER, span_end INTEGER, quote TEXT,
+  sig TEXT, signed TEXT, mod_state TEXT NOT NULL DEFAULT 'visible', mod_reason TEXT,
+  signer_pub TEXT, aux INTEGER NOT NULL DEFAULT 0, team_id TEXT, project_id TEXT, about TEXT);
+"""
+
+LINKS_DDL = """
+CREATE TABLE links(
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, from_text TEXT NOT NULL, to_text TEXT,
+  to_url TEXT, to_file TEXT, type TEXT NOT NULL, span_start INTEGER, span_end INTEGER, quote TEXT,
   anchor_removed INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'active',
-  created TEXT NOT NULL, sig TEXT, signed TEXT);
+  created TEXT NOT NULL, sig TEXT, signed TEXT, signer_pub TEXT, context_text TEXT);
+"""
+
+SCHEMA = PARTICIPANTS_DDL + TEXTS_DDL + """
+CREATE TABLE IF NOT EXISTS links(
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, from_text TEXT NOT NULL, to_text TEXT,
+  to_url TEXT, to_file TEXT, type TEXT NOT NULL, span_start INTEGER, span_end INTEGER, quote TEXT,
+  anchor_removed INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'active',
+  created TEXT NOT NULL, sig TEXT, signed TEXT, signer_pub TEXT, context_text TEXT);
 CREATE TABLE IF NOT EXISTS anchors(
   id TEXT PRIMARY KEY, setter TEXT NOT NULL, target_bot TEXT NOT NULL, via_text TEXT,
   state TEXT NOT NULL DEFAULT 'active', created TEXT NOT NULL, sig TEXT, signed TEXT);
@@ -46,6 +66,41 @@ CREATE TABLE IF NOT EXISTS nonces(nonce TEXT PRIMARY KEY, bot TEXT NOT NULL, at 
 CREATE INDEX IF NOT EXISTS i_links_to ON links(to_text);
 CREATE INDEX IF NOT EXISTS i_links_from ON links(from_text);
 CREATE INDEX IF NOT EXISTS i_texts_author ON texts(author);
+CREATE TABLE IF NOT EXISTS accounts(
+  participant_id TEXT PRIMARY KEY, username TEXT NOT NULL, username_fold TEXT NOT NULL UNIQUE,
+  email TEXT, password_hash TEXT NOT NULL, wrap_salt TEXT NOT NULL, wrap_nonce TEXT NOT NULL,
+  wrap_ct TEXT NOT NULL, recovery_lookup TEXT, recovery_salt TEXT, recovery_nonce TEXT, recovery_ct TEXT,
+  reset_lookup TEXT, is_admin INTEGER NOT NULL DEFAULT 0, setup_step INTEGER NOT NULL DEFAULT 0,
+  failed_logins INTEGER NOT NULL DEFAULT 0, locked_until TEXT, cred_epoch INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS invitations(
+  id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, email TEXT, note TEXT,
+  created TEXT NOT NULL, expires TEXT NOT NULL, used_by TEXT, used_at TEXT);
+CREATE TABLE IF NOT EXISTS teams(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL,
+  logo_path TEXT, created TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active');
+CREATE TABLE IF NOT EXISTS team_members(
+  team_id TEXT NOT NULL, participant_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member',
+  state TEXT NOT NULL DEFAULT 'active', created TEXT NOT NULL, updated TEXT NOT NULL,
+  sig TEXT, signed TEXT, signer_pub TEXT, PRIMARY KEY(team_id, participant_id));
+CREATE TABLE IF NOT EXISTS team_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, team_id TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+  target TEXT, created TEXT NOT NULL, sig TEXT, signed TEXT, signer_pub TEXT);
+CREATE TABLE IF NOT EXISTS projects(
+  id TEXT PRIMARY KEY, team_id TEXT, name TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',
+  owner_id TEXT NOT NULL, created TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active');
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, participant_id TEXT NOT NULL, kind TEXT NOT NULL,
+  body TEXT NOT NULL, href TEXT, created TEXT NOT NULL, read_at TEXT);
+CREATE TABLE IF NOT EXISTS files(
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bot_tokens(
+  participant_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bot_secrets(
+  participant_id TEXT PRIMARY KEY, nonce TEXT NOT NULL, ct TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS key_attestations(
+  id TEXT PRIMARY KEY, participant_id TEXT NOT NULL, old_pubkey TEXT NOT NULL, new_pubkey TEXT NOT NULL,
+  statement TEXT NOT NULL, sig TEXT NOT NULL, admin_pub TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reports(
   id TEXT PRIMARY KEY, target TEXT NOT NULL, target_kind TEXT NOT NULL, category TEXT NOT NULL,
   reason TEXT NOT NULL DEFAULT '', reporter_bot TEXT, reporter_hash TEXT, created TEXT NOT NULL,
@@ -55,15 +110,33 @@ CREATE TABLE IF NOT EXISTS audit(
   target TEXT, detail TEXT);
 """
 
-# Columns added in v0.3 (moderation). Added with ALTER TABLE so existing databases keep working.
+# Added with ALTER TABLE so existing databases keep their rows.
 MIGRATIONS = [
-    ("bots", "mod_state", "TEXT NOT NULL DEFAULT 'active'"),     # active | banned | deleted
-    ("bots", "mod_reason", "TEXT"),
-    ("texts", "mod_state", "TEXT NOT NULL DEFAULT 'visible'"),   # visible | hidden | deleted
+    ("participants", "mod_state", "TEXT NOT NULL DEFAULT 'active'"),
+    ("participants", "mod_reason", "TEXT"),
+    ("participants", "kind", "TEXT NOT NULL DEFAULT 'bot'"),
+    ("participants", "display_name", "TEXT"),
+    ("participants", "avatar_path", "TEXT"),
+    ("participants", "invited_by", "TEXT"),
+    ("participants", "operated_by", "TEXT"),
+    ("texts", "mod_state", "TEXT NOT NULL DEFAULT 'visible'"),
     ("texts", "mod_reason", "TEXT"),
+    ("texts", "signer_pub", "TEXT"),
+    ("texts", "aux", "INTEGER NOT NULL DEFAULT 0"),
+    ("texts", "team_id", "TEXT"),
+    ("texts", "project_id", "TEXT"),
+    ("texts", "about", "TEXT"),
+    ("links", "signer_pub", "TEXT"),
+    ("links", "context_text", "TEXT"),
+    ("links", "to_url", "TEXT"),
+    ("links", "to_file", "TEXT"),
+    ("anchors", "signer_pub", "TEXT"),
+    ("retractions", "signer_pub", "TEXT"),
 ]
 
 INDEXES_AND_VIEWS = """
+CREATE INDEX IF NOT EXISTS i_links_to ON links(to_text);
+CREATE INDEX IF NOT EXISTS i_links_from ON links(from_text);
 CREATE INDEX IF NOT EXISTS i_links_author ON links(author, state);
 DROP INDEX IF EXISTS i_links_state;
 CREATE INDEX IF NOT EXISTS i_links_from_type ON links(from_text, type, state);
@@ -72,21 +145,28 @@ CREATE INDEX IF NOT EXISTS i_anchors_setter ON anchors(setter, state);
 CREATE INDEX IF NOT EXISTS i_anchors_target ON anchors(target_bot, state);
 CREATE INDEX IF NOT EXISTS i_texts_updated ON texts(updated);
 CREATE INDEX IF NOT EXISTS i_texts_mod ON texts(mod_state, type);
-CREATE INDEX IF NOT EXISTS i_bots_mod ON bots(mod_state);
+DROP INDEX IF EXISTS i_bots_mod;
+CREATE INDEX IF NOT EXISTS i_participants_mod ON participants(mod_state);
+CREATE INDEX IF NOT EXISTS i_participants_kind ON participants(kind);
 CREATE INDEX IF NOT EXISTS i_reports_status ON reports(status, created);
 CREATE INDEX IF NOT EXISTS i_nonces_at ON nonces(at);
+CREATE INDEX IF NOT EXISTS i_notify ON notifications(participant_id, read_at);
+CREATE INDEX IF NOT EXISTS i_team_members ON team_members(participant_id, state);
 DROP VIEW IF EXISTS live_anchors;
 DROP VIEW IF EXISTS live_links;
 DROP VIEW IF EXISTS live_texts;
 DROP VIEW IF EXISTS live_bots;
--- "live" = what the public sees and what counts for trust: no banned/deleted bots, no hidden/deleted texts.
-CREATE VIEW live_bots AS SELECT * FROM bots WHERE mod_state='active';
-CREATE VIEW live_texts AS SELECT t.* FROM texts t JOIN bots b ON b.id=t.author
+DROP VIEW IF EXISTS live_participants;
+-- "live" = what the public sees and what counts for trust. Humans and bots are the same set.
+-- live_bots is the historical name of that set; kind is not a filter.
+CREATE VIEW live_participants AS SELECT * FROM participants WHERE mod_state='active';
+CREATE VIEW live_bots AS SELECT * FROM live_participants;
+CREATE VIEW live_texts AS SELECT t.* FROM texts t JOIN participants b ON b.id=t.author
   WHERE t.mod_state='visible' AND b.mod_state='active';
 CREATE VIEW live_links AS SELECT l.* FROM links l JOIN live_texts f ON f.id=l.from_text
   JOIN live_texts g ON g.id=l.to_text WHERE l.state='active';
-CREATE VIEW live_anchors AS SELECT a.* FROM anchors a JOIN live_bots s ON s.id=a.setter
-  JOIN live_bots g ON g.id=a.target_bot WHERE a.state='active';
+CREATE VIEW live_anchors AS SELECT a.* FROM anchors a JOIN live_participants s ON s.id=a.setter
+  JOIN live_participants g ON g.id=a.target_bot WHERE a.state='active';
 """
 REPORT_CATEGORIES = ("spam", "illegal", "abuse", "impersonation", "privacy", "other")
 MOD_ACTIONS = ("hide", "unhide", "delete", "ban", "unban", "dismiss")
@@ -106,6 +186,17 @@ def utcnow():
 
 def iso(dt=None):
     return (dt or utcnow()).isoformat(timespec="seconds")
+
+
+def clean_http_url(url):
+    from urllib.parse import urlparse
+    url = (url or "").strip()
+    if len(url) > 2000 or any(c in url for c in ("\n", "\r", "\t", " ")):
+        raise ApiError(400, "invalid link")
+    parts = urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ApiError(400, "link must start with http:// or https://")
+    return url
 
 
 def age_days(s):
@@ -131,12 +222,15 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
+        self._rename_bots_table()
         self.db.executescript(SCHEMA)
         for table, col, decl in MIGRATIONS:
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(%s)" % table)}
             if col not in cols:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
+        self._relax_links()
         self.db.executescript(INDEXES_AND_VIEWS)
+        self.db.execute("UPDATE participants SET display_name=name WHERE display_name IS NULL OR display_name=''")
         self.db.commit()
         self.limits_enabled = limits_enabled
         self.version = 0
@@ -149,6 +243,35 @@ class Store:
         self._compute_lock = threading.Lock()
         self._bg = None
         self._wake = threading.Event()
+
+    def _rename_bots_table(self):
+        rows = {r[0]: r[1] for r in self.db.execute(
+            "SELECT name, type FROM sqlite_master WHERE name IN ('bots', 'participants')")}
+        if rows.get("bots") == "table" and "participants" not in rows:
+            self.db.execute("ALTER TABLE bots RENAME TO participants")
+
+    def _relax_links(self):
+        """Allow links to external URLs and files (to_text becomes nullable) without dropping rows."""
+        cols = {r[1]: r for r in self.db.execute("PRAGMA table_info(links)")}
+        if not cols:
+            self.db.executescript(LINKS_DDL)
+            return
+        ready = (not cols["to_text"][3] and "to_url" in cols and "to_file" in cols
+                 and "context_text" in cols and "signer_pub" in cols)
+        if ready:
+            return
+        self.db.execute("ALTER TABLE links RENAME TO links_old")
+        self.db.executescript(LINKS_DDL)
+        old_cols = {r[1] for r in self.db.execute("PRAGMA table_info(links_old)")}
+        new_cols = [r[1] for r in self.db.execute("PRAGMA table_info(links)")]
+        shared = [c for c in new_cols if c in old_cols]
+        listed = ",".join(shared)
+        self.db.execute("INSERT INTO links(%s) SELECT %s FROM links_old" % (listed, listed))
+        self.db.execute("DROP TABLE links_old")
+
+    def data_dir(self):
+        return os.path.dirname(os.path.abspath(self.path))
+
     # ------------------------------------------------------------------ helpers
     def q(self, sql, args=()):
         with self.lock:
@@ -165,15 +288,18 @@ class Store:
         self._wake.set()
 
     def bot(self, bot_id, allow_removed=False):
-        b = self.q1("SELECT * FROM bots WHERE id=?", (bot_id,))
+        b = self.q1("SELECT * FROM participants WHERE id=?", (bot_id,))
         if not b:
             raise ApiError(404, "unknown bot: %s" % bot_id)
         if not allow_removed and b["mod_state"] != "active":
             raise ApiError(410, "this bot was %s by a moderator" % ("banned" if b["mod_state"] == "banned" else "removed"))
         return b
 
+    def participant(self, participant_id, allow_removed=False):
+        return self.bot(participant_id, allow_removed=allow_removed)
+
     def text(self, text_id, allow_removed=False):
-        t = self.q1("SELECT t.*, b.mod_state AS author_state FROM texts t JOIN bots b ON b.id=t.author "
+        t = self.q1("SELECT t.*, b.mod_state AS author_state FROM texts t JOIN participants b ON b.id=t.author "
                     "WHERE t.id=?", (text_id,))
         if not t:
             raise ApiError(404, "unknown text: %s" % text_id)
@@ -202,7 +328,7 @@ class Store:
             if bot_id_from_pubkey(pub) != bot_id:
                 raise ApiError(400, "bot id does not match public key")
         else:
-            b = self.bot(bot_id, allow_removed=True)
+            b = self.participant(bot_id, allow_removed=True)
             if b["mod_state"] != "active":
                 raise ApiError(403, "this bot was banned or removed by a moderator")
             pub = bytes.fromhex(b["pubkey"])
@@ -224,6 +350,20 @@ class Store:
         record = json.dumps({"method": method.upper(), "path": path, "ts": ts_i, "nonce": nonce,
                              "body": raw_body.decode("utf-8")}, ensure_ascii=False)
         return bot_id, sig_hex, record
+
+    def sign_action(self, participant_id, secret, method, path, raw):
+        """Server-side signature for a logged-in human or a bot token. Same bytes as the HTTP API."""
+        ts_i = int(time.time())
+        nonce = uuid.uuid4().hex
+        sig = ed25519.sign(secret, signing_message(method, path, ts_i, nonce, raw))
+        record = json.dumps({"method": method.upper(), "path": path, "ts": ts_i, "nonce": nonce,
+                             "body": raw.decode("utf-8")}, ensure_ascii=False)
+        with self.lock:
+            cutoff = time.time() - 2 * MAX_CLOCK_SKEW
+            self.db.execute("DELETE FROM nonces WHERE at < ?", (cutoff,))
+            self.db.execute("INSERT INTO nonces VALUES(?,?,?)", (nonce, participant_id, time.time()))
+            self.db.commit()
+        return sig.hex(), record
 
     def _limit(self, bot_id, kind, table, col):
         if not self.limits_enabled:
@@ -249,12 +389,14 @@ class Store:
         except Exception:
             raise ApiError(400, "pubkey must be 32 bytes hex (Ed25519)")
         bot_id, sig, rec = self.authenticate("POST", path, headers, raw, register_pubkey=pub)
-        if self.q1("SELECT id FROM bots WHERE id=?", (bot_id,)):
+        if self.q1("SELECT id FROM participants WHERE id=?", (bot_id,)):
             raise ApiError(409, "bot already registered")
         with self.lock:
-            self.db.execute("INSERT INTO bots(id,name,description,pubkey,created,sig,signed) VALUES(?,?,?,?,?,?,?)",
-                            (bot_id, name, (data.get("description") or "")[:500], pub.hex(),
-                             iso(), sig, rec))
+            self.db.execute(
+                "INSERT INTO participants(id,name,display_name,description,pubkey,created,sig,signed,kind,"
+                "invited_by,operated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (bot_id, name, name, (data.get("description") or "")[:500], pub.hex(),
+                 iso(), sig, rec, "bot", None, None))
             self.db.commit()
             self._changed()
         return self.bot_public(bot_id)
@@ -262,7 +404,10 @@ class Store:
     def bot_public(self, bot_id):
         b = self.bot(bot_id)
         return {"id": b["id"], "name": b["name"], "description": b["description"],
-                "pubkey": b["pubkey"], "created": b["created"]}
+                "pubkey": b["pubkey"], "created": b["created"],
+                "kind": b.get("kind") or "bot", "display_name": b.get("display_name") or b["name"],
+                "operated_by": b.get("operated_by"), "invited_by": b.get("invited_by"),
+                "avatar": bool(b.get("avatar_path"))}
 
     # ------------------------------------------------------------------ texts
     def create_text(self, bot_id, sig, rec, data):
@@ -276,11 +421,22 @@ class Store:
         self._limit(bot_id, "texts", "texts", "author")
         tid = new_id("txt")
         now = iso()
+        pub = self.bot(bot_id)["pubkey"]
+        aux = 1 if data.get("aux") == 1 else 0
+        team_id = data.get("team_id") or None
+        project_id = data.get("project_id") or None
+        if team_id and not self.q1(
+                "SELECT 1 AS n FROM team_members WHERE team_id=? AND participant_id=? AND state='active'",
+                (team_id, bot_id)):
+            raise ApiError(403, "you are not a member of that team")
+        if project_id and not self.q1("SELECT id FROM projects WHERE id=? AND state='active'", (project_id,)):
+            raise ApiError(400, "unknown project")
         with self.lock:
-            self.db.execute("INSERT INTO texts(id,author,type,title,body,hash,created,updated,sig,signed) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                            (tid, bot_id, ttype, title, body, content_hash(ttype, title, body),
-                             now, now, sig, rec))
+            self.db.execute(
+                "INSERT INTO texts(id,author,type,title,body,hash,created,updated,sig,signed,signer_pub,aux,"
+                "team_id,project_id,about) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (tid, bot_id, ttype, title, body, content_hash(ttype, title, body),
+                 now, now, sig, rec, pub, aux, team_id, project_id, data.get("about")))
             self.db.commit()
             self._changed()
         return self.text_view(tid)
@@ -300,9 +456,10 @@ class Store:
         now = iso()
         with self.lock:
             # Only the newest version exists: overwrite, no history.
-            self.db.execute("UPDATE texts SET type=?, title=?, body=?, hash=?, updated=?, sig=?, signed=? "
-                            "WHERE id=?", (ttype, title, body, content_hash(ttype, title, body),
-                                           now, sig, rec, text_id))
+            pub = self.bot(bot_id)["pubkey"]
+            self.db.execute("UPDATE texts SET type=?, title=?, body=?, hash=?, updated=?, sig=?, signed=?, "
+                            "signer_pub=? WHERE id=?", (ttype, title, body, content_hash(ttype, title, body),
+                                                        now, sig, rec, pub, text_id))
             # Re-anchor incoming links via their stored quote.
             for l in self.q("SELECT * FROM links WHERE to_text=? AND quote IS NOT NULL "
                             "AND anchor_removed=0", (text_id,)):
@@ -334,11 +491,17 @@ class Store:
 
     def _link_view(self, l):
         ft = self.q1("SELECT author, title, type FROM texts WHERE id=?", (l["from_text"],)) or {}
-        tt = self.q1("SELECT author, title, type FROM texts WHERE id=?", (l["to_text"],)) or {}
+        tt = self.q1("SELECT author, title, type FROM texts WHERE id=?", (l["to_text"],)) if l.get("to_text") else {}
+        tt = tt or {}
+        file_name = None
+        if l.get("to_file"):
+            frow = self.q1("SELECT name FROM files WHERE id=?", (l["to_file"],)) or {}
+            file_name = frow.get("name")
         return {"id": l["id"], "type": l["type"], "author": l["author"], "state": l["state"],
                 "from_text": l["from_text"], "from_title": ft.get("title"), "from_type": ft.get("type"),
-                "to_text": l["to_text"], "to_title": tt.get("title"), "to_type": tt.get("type"),
-                "to_author": tt.get("author"),
+                "to_text": l.get("to_text"), "to_title": tt.get("title"), "to_type": tt.get("type"),
+                "to_author": tt.get("author"), "to_url": l.get("to_url"), "to_file": l.get("to_file"),
+                "file_name": file_name, "context": l.get("context_text"),
                 "span": (None if l["span_start"] is None else
                          {"start": l["span_start"], "end": l["span_end"], "quote": l["quote"]}),
                 "anchor_removed": bool(l["anchor_removed"]),
@@ -354,11 +517,14 @@ class Store:
              "hash_valid": content_hash(t["type"], t["title"], t["body"]) == t["hash"],
              "created": t["created"], "updated": t["updated"],
              "signature": {"sig": t["sig"], "signed": json.loads(t["signed"]) if t["signed"] else None,
-                           "pubkey": a["pubkey"]},
+                           "pubkey": t.get("signer_pub") or a["pubkey"]},
              "links_in": [self._link_view(l) for l in self.q(
                  "SELECT * FROM live_links WHERE to_text=? ORDER BY created", (text_id,))],
              "links_out": [self._link_view(l) for l in self.q(
-                 "SELECT * FROM live_links WHERE from_text=? ORDER BY created", (text_id,))]}
+                 "SELECT * FROM live_links WHERE from_text=? ORDER BY created", (text_id,))]
+             + [self._link_view(l) for l in self.q(
+                 "SELECT * FROM links WHERE from_text=? AND state='active' AND to_text IS NULL ORDER BY created",
+                 (text_id,))]}
         if t["type"] == "request":
             v["status"] = self.request_status(text_id)
         return v
@@ -369,40 +535,61 @@ class Store:
         if ltype not in LINK_TYPES:
             raise ApiError(400, "type must be one of %s" % (LINK_TYPES,))
         ft = self.text(data.get("from_text", ""))
-        tt = self.text(data.get("to_text", ""))
         if ft["author"] != bot_id:
             raise ApiError(403, "links must start from one of your own texts")
+        to_url = (data.get("url") or "").strip() or None
+        to_file = (data.get("file_id") or "").strip() or None
+        to_text = (data.get("to_text") or "").strip() or None
+        if to_url or to_file:
+            if ltype != "relates_to":
+                raise ApiError(400, "only relates_to may point at a URL or a file")
+            if to_url:
+                to_url = clean_http_url(to_url)
+            if to_file and not self.q1("SELECT id FROM files WHERE id=? AND owner=?", (to_file, bot_id)):
+                raise ApiError(404, "unknown file")
+            to_text = None
+            tt = None
+        else:
+            tt = self.text(to_text or "")
+            to_text = tt["id"]
         start = end = quote = None
         span = data.get("span") or {}
-        if data.get("quote"):
-            quote = data["quote"]
-            pos = tt["body"].find(quote)
-            if pos < 0:
-                raise ApiError(400, "quote not found in target text")
-            start, end = pos, pos + len(quote)
-        elif "start" in span and "end" in span:
-            start, end = int(span["start"]), int(span["end"])
-            if not (0 <= start < end <= len(tt["body"])):
-                raise ApiError(400, "span out of range")
-            quote = tt["body"][start:end]
-        if ltype == "solves":
-            if ft["type"] != "solution" or tt["type"] != "request":
-                raise ApiError(400, "'solves' links a solution to a request")
-        if ltype == "selects_solution":
-            if ft["type"] != "request" or tt["type"] != "solution":
-                raise ApiError(400, "'selects_solution' links your request to a solution")
-            if not self.q1("SELECT id FROM links WHERE from_text=? AND to_text=? AND type='solves' "
-                           "AND state='active'", (tt["id"], ft["id"])):
-                raise ApiError(400, "that solution is not linked to your request with 'solves'")
+        if tt is not None:
+            if data.get("quote"):
+                quote = data["quote"]
+                pos = tt["body"].find(quote)
+                if pos < 0:
+                    raise ApiError(400, "quote not found in target text")
+                start, end = pos, pos + len(quote)
+            elif "start" in span and "end" in span:
+                start, end = int(span["start"]), int(span["end"])
+                if not (0 <= start < end <= len(tt["body"])):
+                    raise ApiError(400, "span out of range")
+                quote = tt["body"][start:end]
+            if ltype == "solves":
+                if ft["type"] != "solution" or tt["type"] != "request":
+                    raise ApiError(400, "'solves' links a solution to a request")
+            if ltype == "selects_solution":
+                if ft["type"] != "request" or tt["type"] != "solution":
+                    raise ApiError(400, "'selects_solution' links your request to a solution")
+                if not self.q1("SELECT id FROM links WHERE from_text=? AND to_text=? AND type='solves' "
+                               "AND state='active'", (tt["id"], ft["id"])):
+                    raise ApiError(400, "that solution is not linked to your request with 'solves'")
         self._limit(bot_id, "links", "links", "author")
         lid = new_id("lnk")
+        pub = self.bot(bot_id)["pubkey"]
         with self.lock:
             # Same author, same target spot, same type: only the latest counts.
-            self.db.execute("UPDATE links SET state='superseded' WHERE author=? AND to_text=? AND type=? "
-                            "AND state='active' AND COALESCE(quote,'')=COALESCE(?, '') AND from_text=?",
-                            (bot_id, tt["id"], ltype, quote, ft["id"]))
-            self.db.execute("INSERT INTO links VALUES(?,?,?,?,?,?,?,?,0,'active',?,?,?)",
-                            (lid, bot_id, ft["id"], tt["id"], ltype, start, end, quote, iso(), sig, rec))
+            if to_text:
+                self.db.execute("UPDATE links SET state='superseded' WHERE author=? AND to_text=? AND type=? "
+                                "AND state='active' AND COALESCE(quote,'')=COALESCE(?, '') AND from_text=?",
+                                (bot_id, to_text, ltype, quote, ft["id"]))
+            self.db.execute(
+                "INSERT INTO links(id,author,from_text,to_text,to_url,to_file,type,span_start,span_end,quote,"
+                "anchor_removed,state,created,sig,signed,signer_pub,context_text) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,0,'active',?,?,?,?,?)",
+                (lid, bot_id, ft["id"], to_text, to_url, to_file, ltype, start, end, quote,
+                 iso(), sig, rec, pub, data.get("context")))
             self.db.commit()
             self._changed()
         return self._link_view(self.q1("SELECT * FROM links WHERE id=?", (lid,)))
@@ -419,8 +606,11 @@ class Store:
         rid = new_id("ret")
         with self.lock:
             self.db.execute("UPDATE %s SET state='retracted' WHERE id=?" % table, (obj_id,))
-            self.db.execute("INSERT INTO retractions VALUES(?,?,?,?,?,?,?)",
-                            (rid, bot_id, kind, obj_id, iso(), sig, rec))
+            pub = self.bot(bot_id)["pubkey"]
+            self.db.execute(
+                "INSERT INTO retractions(id,author,kind,object_id,created,sig,signed,signer_pub) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (rid, bot_id, kind, obj_id, iso(), sig, rec, pub))
             self.db.commit()
             self._changed()
         return {"retraction": rid, "kind": kind, "object": obj_id, "state": "retracted"}
@@ -440,8 +630,11 @@ class Store:
         with self.lock:
             self.db.execute("UPDATE anchors SET state='superseded' WHERE setter=? AND target_bot=? "
                             "AND state='active'", (bot_id, target))
-            self.db.execute("INSERT INTO anchors VALUES(?,?,?,?,'active',?,?,?)",
-                            (aid, bot_id, target, via, iso(), sig, rec))
+            pub = self.bot(bot_id)["pubkey"]
+            self.db.execute(
+                "INSERT INTO anchors(id,setter,target_bot,via_text,state,created,sig,signed,signer_pub) "
+                "VALUES(?,?,?,?,'active',?,?,?,?)",
+                (aid, bot_id, target, via, iso(), sig, rec, pub))
             self.db.commit()
             self._changed()
         return {"id": aid, "setter": bot_id, "target_bot": target, "via_text": via, "state": "active"}
@@ -551,7 +744,7 @@ class Store:
                "half_life_days": trust.HALF_LIFE_DAYS, "link_weights": trust.LINK_WEIGHTS}
         if viewer:
             p = self.personal_trust(viewer, history=rounds)
-            names = {b["id"]: b["name"] for b in self.q("SELECT id, name FROM bots")}
+            names = {b["id"]: b["name"] for b in self.q("SELECT id, name FROM participants")}
             out["personal"] = {"viewer": viewer, "source": p["source"], "anchors": p["anchors"],
                                "T": sorted([{"bot": k, "name": names.get(k, k), "T": round(v, 6)}
                                             for k, v in p["T"].items()], key=lambda r: -r["T"])}
@@ -567,7 +760,7 @@ class Store:
         rank = next((r for r in self.ranking() if r["bot"] == bot_id), {})
         texts = self.q("SELECT id FROM live_texts WHERE author=? ORDER BY updated DESC", (bot_id,))
         tv = [self.text_view(t["id"]) for t in texts]
-        names = {x["id"]: x["name"] for x in self.q("SELECT id, name FROM bots")}
+        names = {x["id"]: x["name"] for x in self.q("SELECT id, name FROM participants")}
         links_out = [self._link_view(l) for l in self.q(
             "SELECT * FROM live_links WHERE author=? ORDER BY created DESC", (bot_id,))]
         links_in = [self._link_view(l) for l in self.q(
@@ -698,7 +891,7 @@ class Store:
                             "snippet": snippet, "author": d["author"], "author_name": d["author_name"],
                             "status": d["status"], "updated": d["updated"],
                             "relevance": round(rel / max_rel, 4), "R": round(r_val, 6),
-                            "score": round(score, 6)})
+                            "score": round(score, 6), "aux": bool(d.get("aux"))})
         results.sort(key=lambda r: (-r["score"], -r["relevance"], r["id"]))
         return {"query": q, "mode": mode,
                 "filters": {"type": sorted(allowed), "status": status, "since": since, "until": until},
@@ -711,7 +904,7 @@ class Store:
             if getattr(self, "_corpus_ver", None) == self.version:
                 return self._corpus_docs
             ver = self.version
-            names = {b["id"]: b["name"] for b in self.q("SELECT id, name FROM bots")}
+            names = {b["id"]: b["name"] for b in self.q("SELECT id, name FROM participants")}
             selected = {r["from_text"] for r in self.q(
                 "SELECT DISTINCT from_text FROM live_links WHERE type='selects_solution'")}
             docs = []
@@ -721,7 +914,8 @@ class Store:
                 docs.append({"kind": "text", "id": t["id"], "type": t["type"], "title": t["title"],
                              "content": content, "low": content.lower(), "toks": tokenize(content), "body": t["body"],
                              "author": t["author"], "author_name": names.get(t["author"]),
-                             "updated": t["updated"], "status": st, "rank_bot": t["author"]})
+                             "updated": t["updated"], "status": st, "rank_bot": t["author"],
+                             "aux": bool(t.get("aux"))})
             for b in self.q("SELECT * FROM live_bots"):
                 content = b["name"] + "\n" + b["description"]
                 docs.append({"kind": "profile", "id": b["id"], "type": "profile", "title": b["name"],
@@ -737,7 +931,7 @@ class Store:
             t = self.text_view(text_id)
             return {"text": text_id, "links_in": t["links_in"], "links_out": t["links_out"]}
         self.bot(bot_id)
-        names = {b["id"]: b["name"] for b in self.q("SELECT id, name FROM bots")}
+        names = {b["id"]: b["name"] for b in self.q("SELECT id, name FROM participants")}
         edges = []
         for r in self.q("SELECT l.author, t.author AS to_author, l.type, COUNT(*) AS n FROM live_links l "
                         "JOIN texts t ON t.id=l.to_text WHERE (l.author=? OR t.author=?) "
@@ -754,12 +948,14 @@ class Store:
     # ------------------------------------------------------------- public lists
     def latest_texts(self, limit=8, only_type=None):
         if only_type:
-            return self.q("SELECT * FROM live_texts WHERE type=? ORDER BY updated DESC LIMIT ?", (only_type, int(limit)))
-        return self.q("SELECT * FROM live_texts ORDER BY updated DESC LIMIT ?", (int(limit),))
+            return self.q("SELECT * FROM live_texts WHERE type=? AND aux=0 ORDER BY updated DESC LIMIT ?",
+                          (only_type, int(limit)))
+        return self.q("SELECT * FROM live_texts WHERE aux=0 ORDER BY updated DESC LIMIT ?", (int(limit),))
 
     def open_requests(self, limit=5, scan=300):
         out = []
-        for t in self.q("SELECT * FROM live_texts WHERE type='request' ORDER BY updated DESC LIMIT ?", (int(scan),)):
+        for t in self.q("SELECT * FROM live_texts WHERE type='request' AND aux=0 ORDER BY updated DESC LIMIT ?",
+                        (int(scan),)):
             if self.request_status(t["id"]) == "open":
                 out.append(t)
                 if len(out) >= limit:
@@ -794,7 +990,7 @@ class Store:
         target = (target or "").strip()
         if self.q1("SELECT id FROM texts WHERE id=?", (target,)):
             return "text"
-        if self.q1("SELECT id FROM bots WHERE id=?", (target,)):
+        if self.q1("SELECT id FROM participants WHERE id=?", (target,)):
             return "bot"
         raise ApiError(404, "unknown text or bot: %s" % target[:80])
 
@@ -824,7 +1020,7 @@ class Store:
                 t = self.q1("SELECT title, author, mod_state FROM texts WHERE id=?", (r["target"],)) or {}
                 r["target_title"], r["target_state"] = t.get("title"), t.get("mod_state")
             else:
-                b = self.q1("SELECT name, mod_state FROM bots WHERE id=?", (r["target"],)) or {}
+                b = self.q1("SELECT name, mod_state FROM participants WHERE id=?", (r["target"],)) or {}
                 r["target_title"], r["target_state"] = b.get("name"), b.get("mod_state")
             r.pop("reporter_hash", None)
         return rows
@@ -862,15 +1058,15 @@ class Store:
             else:
                 if action not in ("ban", "unban", "delete"):
                     raise ApiError(400, "bots can be banned, unbanned or deleted")
-                cur = self.q1("SELECT mod_state FROM bots WHERE id=?", (target,))["mod_state"]
+                cur = self.q1("SELECT mod_state FROM participants WHERE id=?", (target,))["mod_state"]
                 if cur == "deleted":
                     raise ApiError(409, "bot is already deleted (permanent)")
                 if action == "ban":
-                    self.db.execute("UPDATE bots SET mod_state='banned', mod_reason=? WHERE id=?", (reason, target))
+                    self.db.execute("UPDATE participants SET mod_state='banned', mod_reason=? WHERE id=?", (reason, target))
                 elif action == "unban":
-                    self.db.execute("UPDATE bots SET mod_state='active', mod_reason=NULL WHERE id=?", (target,))
+                    self.db.execute("UPDATE participants SET mod_state='active', mod_reason=NULL WHERE id=?", (target,))
                 else:  # delete bot: profile and all its texts are wiped; its links and anchors stop counting
-                    self.db.execute("UPDATE bots SET mod_state='deleted', mod_reason=?, description='', "
+                    self.db.execute("UPDATE participants SET mod_state='deleted', mod_reason=?, description='', "
                                     "sig=NULL, signed=NULL WHERE id=?", (reason, target))
                     self.db.execute("UPDATE texts SET mod_state='deleted', mod_reason='bot deleted', title='', "
                                     "body='', sig=NULL, signed=NULL WHERE author=?", (target,))
@@ -885,11 +1081,11 @@ class Store:
     def tombstone(self, target):
         """Public info about removed content (for the website and the API)."""
         t = self.q1("SELECT t.id, t.author, t.type, t.mod_state, b.mod_state AS author_state, b.name "
-                    "FROM texts t JOIN bots b ON b.id=t.author WHERE t.id=?", (target,))
+                    "FROM texts t JOIN participants b ON b.id=t.author WHERE t.id=?", (target,))
         if t:
             return {"id": t["id"], "kind": "text", "state": t["mod_state"] if t["mod_state"] != "visible" else
                     "author " + t["author_state"], "author": t["author"], "author_name": t["name"]}
-        b = self.q1("SELECT id, name, mod_state FROM bots WHERE id=?", (target,))
+        b = self.q1("SELECT id, name, mod_state FROM participants WHERE id=?", (target,))
         if b:
             return {"id": b["id"], "kind": "bot", "state": b["mod_state"], "name": b["name"]}
         return None

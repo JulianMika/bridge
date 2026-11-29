@@ -1,6 +1,14 @@
-"""Admin CLI for moderation and backups. Talks to the running server with the admin token.
-Usage: ./bridge.sh admin reports [--all] | hide <text_id> [reason] | unhide <text_id> | delete <id> [reason]
-       | ban <bot_id> [reason] | unban <bot_id> | dismiss <report_id> [reason] | audit [n] | backup | backups | stats"""
+"""Admin CLI for the company edition, moderation and backups.
+Usage: ./bridge.sh admin init --username NAME [--display-name NAME]
+       | invite [--note TEXT] [--email ADDR]
+       | reset-key <username> [reason]
+       | reports [--all] | hide <text_id> [reason] | unhide <text_id> | delete <id> [reason]
+       | ban <bot_id> [reason] | unban <bot_id> | dismiss <report_id> [reason]
+       | audit [n] | backup | backups | stats
+
+init, invite and reset-key talk to the database directly (Bridge does not have to be running).
+The password for init is read from BRIDGE_ADMIN_PASSWORD, or typed twice at the prompt.
+Other commands talk to the running server with the admin token."""
 import json
 import os
 import ssl
@@ -54,12 +62,94 @@ def _local(ts):
         return ts
 
 
+def db_path():
+    db = os.environ.get("BRIDGE_DB", os.path.join(ROOT, "data", "bridge.db"))
+    if not os.path.isabs(db):
+        db = os.path.join(ROOT, db)
+    os.makedirs(os.path.dirname(db), exist_ok=True)
+    return db
+
+
+def _flag(rest, name):
+    if name not in rest:
+        return None
+    i = rest.index(name)
+    if i + 1 >= len(rest):
+        sys.exit("missing value for %s" % name)
+    return rest[i + 1]
+
+
+def _open_store():
+    from .store import Store
+    return Store(db_path())
+
+
+def _init(rest):
+    from .company import init_admin
+    from .store import ApiError
+    username = _flag(rest, "--username")
+    if not username:
+        sys.exit("usage: admin init --username NAME [--display-name NAME]")
+    display = _flag(rest, "--display-name")
+    password = os.environ.get("BRIDGE_ADMIN_PASSWORD")
+    if not password:
+        import getpass
+        password = getpass.getpass("Passwort: ")
+        again = getpass.getpass("Passwort wiederholen: ")
+        if password != again:
+            sys.exit("Die Passwörter stimmen nicht überein.")
+    try:
+        created = init_admin(_open_store(), username, password, display)
+    except ApiError as exc:
+        sys.exit(exc.message)
+    print("Verwaltungskonto %s ist angelegt." % created["username"])
+    print("Notfallcode (nur jetzt sichtbar, sicher aufbewahren):")
+    print(created["recovery_code"])
+    print("Als Nächstes: ./bridge.sh start  und  ./bridge.sh admin invite")
+
+
+def _invite(rest):
+    from .company import create_invitation
+    from .store import ApiError
+    store = _open_store()
+    admin = store.q1("SELECT participant_id FROM accounts WHERE is_admin=1 ORDER BY created LIMIT 1")
+    created_by = admin["participant_id"] if admin else "admin"
+    try:
+        inv = create_invitation(store, created_by, email=_flag(rest, "--email"), note=_flag(rest, "--note") or "")
+    except ApiError as exc:
+        sys.exit(exc.message)
+    base = os.environ.get("BRIDGE_URL") or "https://127.0.0.1:%s" % os.environ.get("BRIDGE_PORT", "8787")
+    print(base.rstrip("/") + "/einladung/" + inv["token"])
+    print("gültig bis " + inv["expires"])
+
+
+def _reset_key(rest):
+    from .company import admin_reset
+    from .store import ApiError
+    if not rest:
+        sys.exit("usage: admin reset-key <username> [reason]")
+    try:
+        result = admin_reset(_open_store(), rest[0], " ".join(rest[1:]), actor="admin")
+    except ApiError as exc:
+        sys.exit(exc.message)
+    print("Neuer Zugang für %s. Code (nur jetzt sichtbar):" % result["username"])
+    print(result["code"])
+    print("Prüfcode " + result["proof"])
+    print("Die Person öffnet /zuruecksetzen und legt ein neues Passwort fest. Beiträge bleiben erhalten.")
+
+
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
     if not a or a[0] in ("-h", "--help", "help"):
         print(__doc__)
         return
     cmd, rest = a[0], a[1:]
+    if cmd == "init":
+        return _init(rest)
+    if cmd == "invite":
+        return _invite(rest)
+    if cmd == "reset-key":
+        return _reset_key(rest)
     if cmd == "reports":
         rows = call("GET", "/admin/reports?status=" + ("all" if "--all" in rest else "open"))["reports"]
         if not rows:

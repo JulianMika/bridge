@@ -1,0 +1,19 @@
+# Optional systemd --user unit for a company install.
+# Copy to ~/.config/systemd/user/bridge.service and adjust WorkingDirectory
+# if the checkout is not ~/bridge. See README, section Unternehmens-Installation.
+[Unit]
+Description=Bridge company server
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/bridge
+ExecStart=%h/bridge/.venv/bin/python -m bridge.server
+Restart=on-failure
+RestartSec=3
+Environment=BRIDGE_HOST=127.0.0.1
+Environment=BRIDGE_PORT=8787
+Environment=BRIDGE_TLS=on
+
+[Install]
+WantedBy=default.target

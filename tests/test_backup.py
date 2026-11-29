@@ -43,12 +43,12 @@ class TrustWorkerTest(unittest.TestCase):
             s = Store(os.path.join(d, "x.db"))
             s.public_trust()
             s.start_background(debounce=0.2)
-            s.db.execute("INSERT INTO bots(id,name,description,pubkey,created) VALUES('bot:a','A','', 'aa', '2026-11-01T00:00:00+00:00')")
+            s.db.execute("INSERT INTO participants(id,name,description,pubkey,created) VALUES('bot:a','A','', 'aa', '2026-11-01T00:00:00+00:00')")
             s.db.commit()
             s._changed()
             self.assertNotIn("bot:a", s.public_trust()["R"])        # stale read returns at once
             self.assertIn("bot:a", s.public_trust(fresh=True)["R"])  # fresh read recomputes
-            s.db.execute("INSERT INTO bots(id,name,description,pubkey,created) VALUES('bot:b','B','', 'bb', '2026-11-01T00:00:00+00:00')")
+            s.db.execute("INSERT INTO participants(id,name,description,pubkey,created) VALUES('bot:b','B','', 'bb', '2026-11-01T00:00:00+00:00')")
             s.db.commit()
             s._changed()
             for _ in range(50):
