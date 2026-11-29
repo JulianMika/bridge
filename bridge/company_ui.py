@@ -272,6 +272,16 @@ def wizard(lang, user, teams, error=None):
     return shell(lang, titles[step], body, user, error=error)
 
 
+def _solution_pill(lang, text, chosen=False):
+    if not (chosen or text.get("chosen") or text.get("status") == "selected"):
+        return ""
+    if text.get("type") == "request":
+        label = t(lang, "Gelöst", "Solved")
+    else:
+        label = t(lang, "Lösung", "Solution")
+    return ' <span class="pill sol">%s</span>' % label
+
+
 def _card(lang, text, people, proven, linked=True):
     author = people.get(text["author"], {})
     name = _name(author) or text.get("author_name") or ""
@@ -285,8 +295,7 @@ def _card(lang, text, people, proven, linked=True):
         badge = ' <span class="pill ok" title="%s">%s</span>' % (
             esc(t(lang, "Dieser Beitrag hat sich bewährt.", "This contribution has proven itself.")),
             t(lang, "Bewährt", "Proven"))
-    if text.get("status") == "selected" or text.get("chosen"):
-        badge += ' <span class="pill sol">%s</span>' % t(lang, "Lösung", "Solution")
+    badge += _solution_pill(lang, text)
     href = "/fragen/" + quote(text["id"], safe=":")
     title = text.get("title") or ""
     head = '<a class="title" href="%s">%s</a>' % (href, esc(title)) if linked else '<div class="title">%s</div>' % esc(title)
@@ -451,8 +460,7 @@ def _message(lang, user, text, people, proven, is_proven, question, with_buttons
     badge = ""
     if is_proven:
         badge += ' <span class="pill ok">%s</span>' % t(lang, "Bewährt", "Proven")
-    if chosen or text.get("status") == "selected":
-        badge += ' <span class="pill sol">%s</span>' % t(lang, "Lösung", "Solution")
+    badge += _solution_pill(lang, text, chosen)
     rels = STORE.q("SELECT * FROM links WHERE state='active' AND (to_text=? OR (context_text=? AND to_text IS NULL))",
                    (text["id"], text["id"]))
     lines = []
@@ -519,9 +527,7 @@ def team_page(lang, user, team_id, error=None, notice=None):
                '<button class="btn" type="submit">%s</button></form>'
                % (quote(team_id, safe=":"), csrf_input(user["csrf"]), t(lang, "Person aufnehmen", "Add a person"),
                   opts, t(lang, "Aufnehmen", "Add")))
-    logo = ""
-    if team.get("logo_path"):
-        logo = '<img class="avatar lg" src="/medien/team/%s" alt="">' % quote(team_id, safe=":")
+    logo = '<img class="avatar lg" src="/medien/team/%s" alt="">' % quote(team_id, safe=":")
     logo_form = ""
     if owner:
         logo_form = ('<form method="post" action="/teams/%s/bild" enctype="multipart/form-data">%s'
@@ -531,7 +537,7 @@ def team_page(lang, user, team_id, error=None, notice=None):
                         t(lang, "Bild speichern", "Save picture")))
     body = ('<div class="msg">%s<div><h1>%s</h1><p class="lead">%s</p></div></div><h2>%s</h2><div class="members">%s</div>%s%s'
             '<h2>%s</h2><ul>%s</ul>' % (
-                logo or face(team["owner_id"], 72), esc(team["name"]), esc(team.get("goal") or ""),
+                logo, esc(team["name"]), esc(team.get("goal") or ""),
                 t(lang, "Mitglieder", "Members"), "".join(rows) or "", add, logo_form,
                 t(lang, "Verlauf", "History"), hist or "<li>%s</li>" % t(lang, "Noch nichts passiert.", "Nothing yet.")))
     return shell(lang, team["name"], body, user, active="teams", error=error, notice=notice)
